@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>清大停車・一鍵折抵</title>
+<style>
+  :root { --main:#7B4Fa0; --main-d:#5e3a7d; --bg:#f4f0f7; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:system-ui,"Noto Sans TC",sans-serif; background:var(--bg);
+         color:#333; display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+  header { width:100%; background:linear-gradient(135deg,var(--main),var(--main-d)); color:#fff;
+           padding:28px 20px 40px; }
+  header h1 { margin:0; font-size:1.4em; font-weight:700; }
+  .card { background:#fafafa; width:92%; max-width:460px; margin:-24px auto 16px;
+          border-radius:18px; box-shadow:0 8px 24px rgba(0,0,0,.12); padding:22px; }
+  label { display:block; font-size:.85em; color:#666; margin:14px 0 4px; }
+  input { width:100%; padding:14px; font-size:1.05em; border:1px solid #ccc; border-radius:10px;
+          background:#fff; }
+  input:focus { outline:none; border-color:var(--main); }
+  .btn { width:100%; padding:16px; font-size:1.15em; font-weight:700; color:#fff;
+         background:var(--main); border:none; border-radius:10px; margin-top:18px; cursor:pointer; }
+  .btn:active { background:var(--main-d); }
+  .btn:disabled { background:#bbb; }
+  .btn.secondary { background:#fff; color:var(--main); border:2px solid var(--main); }
+  #status { margin-top:16px; padding:14px; border-radius:10px; font-size:1em; line-height:1.5;
+            display:none; white-space:pre-wrap; }
+  .ok   { background:#e6f6ec; color:#1b7a3d; display:block!important; }
+  .warn { background:#fdeaea; color:#c0392b; display:block!important; }
+  .info { background:#eef2fb; color:#2c3e7a; display:block!important; }
+  .muted { font-size:.78em; color:#999; text-align:center; margin:8px 0 24px; }
+  a.paylink { display:block; text-align:center; margin-top:10px; }
+</style>
+</head>
+<body>
+<header><h1>停車抵用｜一鍵折抵</h1></header>
+
+<div class="card">
+  <label>車牌號碼</label>
+  <input id="plate" placeholder="例: AAA-1234" autocapitalize="characters" autocomplete="off">
+
+  <label>校友證 / 行健卡號</label>
+  <input id="code" placeholder="校友證號" autocomplete="off">
+
+  <button class="btn" id="goBtn" onclick="run()">一鍵折抵 / 查詢</button>
+
+  <div id="status"></div>
+</div>
+<p class="muted">車牌與證號會記在這支手機的瀏覽器，下次自動帶入。</p>
+
+<script>
+// ===== 設定 =====
+const BID  = "S26B841C";
+const API  = "https://mitwit-line-web-server.herokuapp.com/mw-park-api/api/v1";
+const OFFICIAL = "https://mitwit-line-web-server.herokuapp.com/service/temporary/agency/" + BID + "/search/";
+
+// ===== 記住輸入 =====
+const $ = id => document.getElementById(id);
+window.addEventListener("load", () => {
+  $("plate").value = localStorage.getItem("plate") || "";
+  $("code").value  = localStorage.getItem("code")  || "";
+});
+function save() {
+  localStorage.setItem("plate", $("plate").value.trim().toUpperCase());
+  localStorage.setItem("code",  $("code").value.trim());
+}
+function show(msg, cls) { const s=$("status"); s.className=cls; s.innerHTML=msg; }
+
+// ===== 主流程 =====
+async function run() {
+  const plate = $("plate").value.trim().toUpperCase();
+  const code  = $("code").value.trim();
+  if (!plate) { show("請先輸入車牌號碼", "warn"); return; }
+  save();
+  $("goBtn").disabled = true;
+  show("查詢中…", "info");
+
+  try {
+    // 1) 查車牌
+    const slip = await fetch(`${API}/parking/${BID}/slip/plate/${encodeURIComponent(plate)}`)
+                       .then(r => r.json());
+
+    // 1a) 車不在場
+    if (slip && slip.in_park === false) {
+      show(`車輛不在場（${plate}）\n目前停車場內查不到這台車。`, "warn");
+      return;
+    }
+
+    // === TODO: 以下要等「車在場、有費用」的真實回傳才能補正確 ===
+    // 需要確認：slip 裡費用欄位的名稱、套券 POST 的回傳、結帳那步。
+    // 在補完之前，先只「查詢並顯示原始回傳」，絕不自動對正式系統送出套券/結帳。
+    show(
+      "已查到車輛資料（開發中）：\n\n" +
+      JSON.stringify(slip, null, 2) +
+      "\n\n⚠️ 套券與結帳功能尚未啟用，需先用一筆真實有費用的單確認回傳格式。",
+      "info"
+    );
+    // ============================================================
+
+  } catch (e) {
+    show("查詢失敗：" + e.message + "\n可改用官方頁面操作。", "warn");
+  } finally {
+    $("goBtn").disabled = false;
+    addPayLink();
+  }
+}
+
+// 折抵後仍需繳費 / 出錯時，提供回官方繳費頁的按鈕
+function addPayLink() {
+  if (document.getElementById("paylink")) return;
+  const a = document.createElement("a");
+  a.id = "paylink"; a.className = "paylink";
+  a.href = OFFICIAL; a.target = "_blank"; a.rel = "noopener";
+  a.innerHTML = '<button class="btn secondary">前往官方繳費系統 ↗</button>';
+  $("status").after(a);
+}
+</script>
+</body>
+</html>
