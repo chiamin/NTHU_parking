@@ -21,32 +21,89 @@
   .btn { width:100%; padding:16px; font-size:1.15em; font-weight:700; color:#fff;
          background:var(--main); border:none; border-radius:10px; margin-top:18px; cursor:pointer; }
   .btn:active { background:var(--main-d); }
-  .btn:disabled { background:#bbb; }
+  .btn:disabled { background:#bbb; cursor:default; }
   .btn.secondary { background:#fff; color:var(--main); border:2px solid var(--main); }
+  .btn.small { padding:12px 14px; font-size:1em; margin-top:0; width:auto; white-space:nowrap; }
+  .row { display:flex; gap:10px; align-items:flex-end; }
+  .row .grow { flex:1; }
+
+  /* 車牌清單 */
+  .plate-list { margin-top:6px; }
+  .plate-item { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid #eee;
+                border-radius:12px; padding:0; margin-top:10px; overflow:hidden; }
+  .plate-item .pick { flex:1; text-align:left; padding:15px 16px; font-size:1.15em; font-weight:700;
+                      color:var(--main-d); background:none; border:none; cursor:pointer; letter-spacing:1px; }
+  .plate-item .pick:active { background:#f4f0f7; }
+  .plate-item.active { border-color:var(--main); box-shadow:0 2px 8px rgba(123,79,160,.18); }
+  .plate-item .del { padding:15px 16px; background:none; border:none; color:#c0392b; font-size:1.1em;
+                     cursor:pointer; }
+  .empty { color:#999; font-size:.9em; text-align:center; padding:14px 0; }
+
+  /* 車輛資訊面板 */
+  #detail { display:none; margin-top:18px; padding-top:18px; border-top:1px dashed #ddd; }
+  #detail.show { display:block; }
+  .detail-plate { font-size:1.1em; font-weight:700; color:var(--main-d); }
+  .info-box { background:#fff; border:1px solid #eee; border-radius:14px; padding:16px; margin-top:10px; }
+  .fee { font-size:2.4em; font-weight:800; color:var(--main-d); line-height:1.1; }
+  .fee small { font-size:.4em; font-weight:600; color:#888; }
+  .kv { display:flex; justify-content:space-between; font-size:.9em; color:#555;
+        padding:6px 0; border-top:1px solid #f0f0f0; }
+  .kv:first-of-type { border-top:none; }
+  .kv b { color:#333; font-weight:600; }
+
   #status { margin-top:16px; padding:14px; border-radius:10px; font-size:1em; line-height:1.5;
             display:none; white-space:pre-wrap; }
   .ok   { background:#e6f6ec; color:#1b7a3d; display:block!important; }
   .warn { background:#fdeaea; color:#c0392b; display:block!important; }
   .info { background:#eef2fb; color:#2c3e7a; display:block!important; }
   .muted { font-size:.78em; color:#999; text-align:center; margin:8px 0 24px; }
-  a.paylink { display:block; text-align:center; margin-top:10px; }
+  a.paylink { display:block; text-align:center; margin-top:10px; text-decoration:none; }
+  .spin { display:inline-block; animation:sp 1s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  hr.sep { border:none; border-top:1px solid #eee; margin:20px 0 4px; }
 </style>
 </head>
 <body>
 <header><h1>停車抵用｜一鍵折抵</h1></header>
 
 <div class="card">
-  <label>車牌號碼</label>
-  <input id="plate" placeholder="例: AAA-1234" autocapitalize="characters" autocomplete="off">
-
+  <!-- 校友證：只一個 -->
   <label>校友證 / 行健卡號</label>
-  <input id="code" placeholder="校友證號" autocomplete="off">
+  <input id="code" placeholder="校友證號（輸入後自動記住）" autocomplete="off">
 
-  <button class="btn" id="goBtn" onclick="run()">一鍵折抵 / 查詢</button>
+  <hr class="sep">
 
-  <div id="status"></div>
+  <!-- 車牌清單 -->
+  <label>我的車牌（點選查詢）</label>
+  <div id="plateList" class="plate-list"></div>
+
+  <!-- 新增車牌 -->
+  <div class="row" style="margin-top:14px;">
+    <div class="grow">
+      <input id="newPlate" placeholder="新增車牌 例: AAA-1234"
+             autocapitalize="characters" autocomplete="off"
+             onkeydown="if(event.key==='Enter')addPlate()">
+    </div>
+    <button class="btn small secondary" onclick="addPlate()">➕ 新增</button>
+  </div>
+
+  <!-- 選定車牌後的停車 / 繳費資訊 -->
+  <div id="detail">
+    <div class="row" style="justify-content:space-between;">
+      <span class="detail-plate" id="detailPlate">–</span>
+      <button class="btn small secondary" id="refreshBtn" onclick="query(currentPlate)">🔄 更新</button>
+    </div>
+    <div class="info-box">
+      <div class="fee"><span id="fee">–</span> <small>元</small></div>
+      <div class="kv"><span>進場時間</span><b id="arrTime">–</b></div>
+      <div class="kv"><span>已停</span><b id="parked">–</b></div>
+      <div class="kv"><span>會員別</span><b id="member">–</b></div>
+    </div>
+    <button class="btn" id="couponBtn" onclick="applyCoupon()">套用校友優惠券折抵</button>
+    <div id="status"></div>
+  </div>
 </div>
-<p class="muted">車牌與證號會記在這支手機的瀏覽器，下次自動帶入。</p>
+<p class="muted">車牌與證號只記在這支手機的瀏覽器，不上傳。點選車牌後才查詢費用。</p>
 
 <script>
 // ===== 設定 =====
@@ -54,64 +111,189 @@ const BID  = "S26B841C";
 const API  = "https://mitwit-line-web-server.herokuapp.com/mw-park-api/api/v1";
 const OFFICIAL = "https://mitwit-line-web-server.herokuapp.com/service/temporary/agency/" + BID + "/search/";
 
-// ===== 記住輸入 =====
 const $ = id => document.getElementById(id);
-window.addEventListener("load", () => {
-  $("plate").value = localStorage.getItem("plate") || "";
-  $("code").value  = localStorage.getItem("code")  || "";
-});
-function save() {
-  localStorage.setItem("plate", $("plate").value.trim().toUpperCase());
-  localStorage.setItem("code",  $("code").value.trim());
-}
-function show(msg, cls) { const s=$("status"); s.className=cls; s.innerHTML=msg; }
+const xmw = plate => btoa(plate);   // x-mitwit header = base64(車牌)
 
-// ===== 主流程 =====
-async function run() {
-  const plate = $("plate").value.trim().toUpperCase();
-  const code  = $("code").value.trim();
-  if (!plate) { show("請先輸入車牌號碼", "warn"); return; }
-  save();
-  $("goBtn").disabled = true;
+let currentPlate = null;   // 目前選定的車牌
+
+// ===== 車牌清單存取 (localStorage: plates = JSON 陣列) =====
+function getPlates() {
+  try { return JSON.parse(localStorage.getItem("plates") || "[]"); }
+  catch { return []; }
+}
+function setPlates(arr) { localStorage.setItem("plates", JSON.stringify(arr)); }
+
+function renderPlates() {
+  const list = getPlates();
+  const box = $("plateList");
+  box.innerHTML = "";
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">尚無車牌，請在下方新增。</div>';
+    return;
+  }
+  list.forEach(p => {
+    const item = document.createElement("div");
+    item.className = "plate-item" + (p === currentPlate ? " active" : "");
+    const pick = document.createElement("button");
+    pick.className = "pick"; pick.textContent = p;
+    pick.onclick = () => selectPlate(p);
+    const del = document.createElement("button");
+    del.className = "del"; del.textContent = "✕"; del.title = "刪除";
+    del.onclick = (e) => { e.stopPropagation(); removePlate(p); };
+    item.append(pick, del);
+    box.append(item);
+  });
+}
+
+function addPlate() {
+  const v = $("newPlate").value.trim().toUpperCase();
+  if (!v) return;
+  const list = getPlates();
+  if (list.includes(v)) { $("newPlate").value = ""; selectPlate(v); return; }
+  list.push(v);
+  setPlates(list);
+  $("newPlate").value = "";
+  renderPlates();
+  selectPlate(v);   // 新增後直接選它並查詢
+}
+
+function removePlate(p) {
+  setPlates(getPlates().filter(x => x !== p));
+  if (currentPlate === p) { currentPlate = null; $("detail").classList.remove("show"); }
+  renderPlates();
+}
+
+// ===== 選定車牌 → 查詢 =====
+function selectPlate(p) {
+  currentPlate = p;
+  $("detailPlate").textContent = p;
+  $("detail").classList.add("show");
+  renderPlates();
+  hideStatus();
+  query(p);
+}
+
+// ===== 校友證：輸入即存 =====
+window.addEventListener("load", () => {
+  $("code").value = localStorage.getItem("code") || "";
+  $("code").addEventListener("input", () => {
+    localStorage.setItem("code", $("code").value.trim());
+  });
+  renderPlates();
+  // 一開始不自動查詢，等使用者點車牌
+});
+
+function show(msg, cls) { const s=$("status"); s.className=cls; s.innerHTML=msg; }
+function hideStatus() { const s=$("status"); s.className=""; s.style.display="none"; s.innerHTML=""; }
+
+// 進場到現在停多久
+function since(arr) {
+  const t = new Date(arr.replace(" ", "T"));
+  if (isNaN(t)) return "–";
+  let m = Math.floor((Date.now() - t.getTime()) / 60000);
+  if (m < 0) m = 0;
+  const h = Math.floor(m / 60);
+  return h > 0 ? `${h} 小時 ${m % 60} 分` : `${m} 分`;
+}
+
+// ===== 查詢（唯讀）：顯示進場時間 + 目前費用 =====
+async function query(plate) {
+  plate = (plate || currentPlate || "").trim().toUpperCase();
+  if (!plate) return;
+
+  $("refreshBtn").disabled = true;
+  $("refreshBtn").innerHTML = '<span class="spin">🔄</span>';
   show("查詢中…", "info");
 
   try {
-    // 1) 查車牌
-    const slip = await fetch(`${API}/parking/${BID}/slip/plate/${encodeURIComponent(plate)}`)
+    const slip = await fetch(`${API}/parking/${BID}/slip/plate/${encodeURIComponent(plate)}`,
+                             { headers: { "x-mitwit": xmw(plate) } })
                        .then(r => r.json());
 
-    // 1a) 車不在場
     if (slip && slip.in_park === false) {
+      $("fee").textContent = "–";
+      $("arrTime").textContent = "–"; $("parked").textContent = "–"; $("member").textContent = "–";
       show(`車輛不在場（${plate}）\n目前停車場內查不到這台車。`, "warn");
-      return;
+      return slip;
     }
 
-    // === TODO: 以下要等「車在場、有費用」的真實回傳才能補正確 ===
-    // 需要確認：slip 裡費用欄位的名稱、套券 POST 的回傳、結帳那步。
-    // 在補完之前，先只「查詢並顯示原始回傳」，絕不自動對正式系統送出套券/結帳。
-    show(
-      "已查到車輛資料（開發中）：\n\n" +
-      JSON.stringify(slip, null, 2) +
-      "\n\n⚠️ 套券與結帳功能尚未啟用，需先用一筆真實有費用的單確認回傳格式。",
-      "info"
-    );
-    // ============================================================
+    $("fee").textContent     = (slip.fee ?? "–");
+    $("arrTime").textContent = slip.arr_time || "–";
+    $("parked").textContent  = slip.arr_time ? since(slip.arr_time) : "–";
+    $("member").textContent  = slip.member_type || "–";
 
+    if (Number(slip.fee) === 0) show("目前免費（0 元），可直接出場。", "ok");
+    else hideStatus();
+    return slip;
   } catch (e) {
     show("查詢失敗：" + e.message + "\n可改用官方頁面操作。", "warn");
-  } finally {
-    $("goBtn").disabled = false;
     addPayLink();
+  } finally {
+    $("refreshBtn").disabled = false;
+    $("refreshBtn").innerHTML = "🔄 更新";
   }
 }
 
-// 折抵後仍需繳費 / 出錯時，提供回官方繳費頁的按鈕
+// ===== 折抵：套用校友優惠券（由使用者本人按下才送出） =====
+async function applyCoupon() {
+  const plate = (currentPlate || "").trim().toUpperCase();
+  const code  = $("code").value.trim();
+  if (!plate) { show("請先選擇車牌", "warn"); return; }
+  if (!code)  { show("請先輸入校友證 / 行健卡號", "warn"); return; }
+  if (!/^[a-zA-Z0-9-]{7,15}$/.test(code)) {
+    show("校友證號格式看起來不對（需 7–15 碼英數字）。", "warn"); return;
+  }
+  localStorage.setItem("code", code);
+
+  $("couponBtn").disabled = true;
+  show("折抵中…", "info");
+
+  try {
+    const body = {
+      Phone:"", Tax:"", Email:"", PaymentType:null, CarrierType:null,
+      plate, code, amount:null
+    };
+    const res = await fetch(`${API}/parking/${BID}/coupon/nthu`, {
+      method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify(body)
+    }).then(r => r.json());
+
+    if (res && res.success === false) {
+      show("折抵未成功：" + (res.message || "請確認車牌與證號，或改用官方頁面。"), "warn");
+      addPayLink();
+      return;
+    }
+
+    const parts = [];
+    if (res && res.SerialNumber) parts.push("券號 " + res.SerialNumber);
+    if (res && res.amount != null) parts.push("折抵 " + res.amount + " 元");
+    if (res && res.hour != null)   parts.push("折抵 " + res.hour + " 小時");
+    show("✅ 已套用校友優惠券" + (parts.length ? "\n" + parts.join("・") : "") + "\n更新剩餘費用中…", "ok");
+
+    const slip = await query(plate);
+    const remaining = slip && Number(slip.fee);
+    if (remaining === 0) {
+      show("✅ 已折抵完成，目前 0 元，可直接出場。", "ok");
+    } else if (remaining > 0) {
+      show(`已折抵，仍需繳 ${remaining} 元。\n請至官方頁面完成繳費。`, "info");
+    }
+    addPayLink();
+  } catch (e) {
+    show("折抵失敗：" + e.message + "\n可改用官方頁面操作。", "warn");
+    addPayLink();
+  } finally {
+    $("couponBtn").disabled = false;
+  }
+}
+
+// 折抵後 / 出錯時，提供回官方繳費頁的按鈕
 function addPayLink() {
   if (document.getElementById("paylink")) return;
   const a = document.createElement("a");
   a.id = "paylink"; a.className = "paylink";
   a.href = OFFICIAL; a.target = "_blank"; a.rel = "noopener";
-  a.innerHTML = '<button class="btn secondary">前往官方繳費系統 ↗</button>';
+  a.innerHTML = '<button class="btn secondary">前往官方頁面（繳費 / 出場）↗</button>';
   $("status").after(a);
 }
 </script>
