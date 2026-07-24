@@ -115,6 +115,7 @@ const $ = id => document.getElementById(id);
 const xmw = plate => btoa(plate);   // x-mitwit header = base64(車牌)
 
 let currentPlate = null;   // 目前選定的車牌
+let currentToken = null;   // 最近一次查詢拿到的 transaction_token（套券必帶，會過期）
 
 // ===== 車牌清單存取 (localStorage: plates = JSON 陣列) =====
 function getPlates() {
@@ -211,11 +212,15 @@ async function query(plate) {
                        .then(r => r.json());
 
     if (slip && slip.in_park === false) {
+      currentToken = null;
       $("fee").textContent = "–";
       $("arrTime").textContent = "–"; $("parked").textContent = "–"; $("member").textContent = "–";
       show(`車輛不在場（${plate}）\n目前停車場內查不到這台車。`, "warn");
       return slip;
     }
+
+    // 記住這次查詢的 transaction_token（套券必帶，每次查詢會變）
+    currentToken = slip.transaction_token || null;
 
     $("fee").textContent     = (slip.fee ?? "–");
     $("arrTime").textContent = slip.arr_time || "–";
@@ -249,8 +254,18 @@ async function applyCoupon() {
   show("折抵中…", "info");
 
   try {
+    // transaction_token 會過期，套券前先重查一次拿最新的
+    await query(plate);
+    if (!currentToken) {
+      show("拿不到交易權杖，請先確認車輛在場後再試，或改用官方頁面。", "warn");
+      addPayLink();
+      return;
+    }
+
+    // 套券 body 必須帶查詢當次的 transaction_token（官方 app.js：SEND.transaction_token）
     const body = {
       Phone:"", Tax:"", Email:"", PaymentType:null, CarrierType:null,
+      transaction_token: currentToken,
       plate, code, amount:null
     };
     const res = await fetch(`${API}/parking/${BID}/coupon/nthu`, {
