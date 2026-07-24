@@ -274,10 +274,14 @@ async function applyCoupon() {
       body: JSON.stringify(body)
     }).then(r => r.json());
 
-    // 失敗回傳格式（實測）：{"message":"權杖錯誤","error":true}
-    // 成功以 success 判定；只要 error 為真或 success 明確為 false 都算失敗
-    if (res && (res.error || res.success === false)) {
-      show("折抵未成功：" + (res.message || "請確認車牌與證號，或改用官方頁面。"), "warn");
+    // 失敗回傳格式（實測，皆無 success 欄位）：
+    //   {"message":"權杖錯誤","error":true}
+    //   {"message":"進場30分鐘內無法使用優惠折扣"}
+    // 因此改為「白名單」：只有明確成功才放行，其餘一律當失敗顯示 message。
+    const ok = res && (res.success === true || res.SerialNumber);
+    if (!ok) {
+      show("折抵未成功：" + (res && res.message ? res.message
+             : "請確認車牌與證號，或改用官方頁面。"), "warn");
       addPayLink();
       return;
     }
