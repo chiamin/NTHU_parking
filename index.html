@@ -227,8 +227,8 @@ async function query(plate) {
     $("parked").textContent  = slip.arr_time ? since(slip.arr_time) : "–";
     $("member").textContent  = slip.member_type || "–";
 
-    if (Number(slip.fee) === 0) show("目前免費（0 元），可直接出場。", "ok");
-    else hideStatus();
+    // 查詢區只如實呈現官方欄位（費用/時間/會員別），不加自己的結論句
+    hideStatus();
     return slip;
   } catch (e) {
     show("查詢失敗：" + e.message + "\n可改用官方頁面操作。", "warn");
@@ -274,31 +274,15 @@ async function applyCoupon() {
       body: JSON.stringify(body)
     }).then(r => r.json());
 
-    // 失敗回傳格式（實測，皆無 success 欄位）：
-    //   {"message":"權杖錯誤","error":true}
-    //   {"message":"進場30分鐘內無法使用優惠折扣"}
-    // 因此改為「白名單」：只有明確成功才放行，其餘一律當失敗顯示 message。
+    // 如實呈現官方 API 的回傳，不自行改寫或下結論。
+    // 只有官方明確標示成功（success===true 或有券號）才算成功。
     const ok = res && (res.success === true || res.SerialNumber);
-    if (!ok) {
-      show("折抵未成功：" + (res && res.message ? res.message
-             : "請確認車牌與證號，或改用官方頁面。"), "warn");
-      addPayLink();
-      return;
-    }
+    // 顯示官方給的訊息；沒有 message 就顯示原始回傳，讓使用者看到真實內容。
+    const official = (res && res.message) ? res.message
+                     : JSON.stringify(res);
+    show(official, ok ? "ok" : "warn");
 
-    const parts = [];
-    if (res && res.SerialNumber) parts.push("券號 " + res.SerialNumber);
-    if (res && res.amount != null) parts.push("折抵 " + res.amount + " 元");
-    if (res && res.hour != null)   parts.push("折抵 " + res.hour + " 小時");
-    show("✅ 已套用校友優惠券" + (parts.length ? "\n" + parts.join("・") : "") + "\n更新剩餘費用中…", "ok");
-
-    const slip = await query(plate);
-    const remaining = slip && Number(slip.fee);
-    if (remaining === 0) {
-      show("✅ 已折抵完成，目前 0 元，可直接出場。", "ok");
-    } else if (remaining > 0) {
-      show(`已折抵，仍需繳 ${remaining} 元。\n請至官方頁面完成繳費。`, "info");
-    }
+    if (ok) await query(plate);   // 成功才更新一下費用顯示；不加任何自己的結論句
     addPayLink();
   } catch (e) {
     show("折抵失敗：" + e.message + "\n可改用官方頁面操作。", "warn");
